@@ -236,6 +236,15 @@ void main() {
       ],
       'could not be read',
     ),
+    'a piece of an unknown kind in a call': (
+      [
+        start(),
+        ...callBlock(0, ['{}']),
+        grow(0, {'type': 'input_from_the_future'}),
+        ...stop('tool_use'),
+      ],
+      'fits none of its blocks',
+    ),
     'a piece for a block that never began': (
       [
         start(),
@@ -287,6 +296,24 @@ void main() {
         ..write(sse(stop('end_turn')));
     });
     expect(outcome, stoppedPartway('could not be read'));
+  });
+
+  test('an input that comes with the block, and no pieces, is kept', () async {
+    final output = ran(
+      await reply([
+        start(),
+        blockStart(0, {
+          'type': 'tool_use',
+          'id': 'toolu_1',
+          'name': 'look',
+          'input': {'a': 'b'},
+        }),
+        ...textBlock(1, []),
+        grow(1, {'type': 'citations_delta'}),
+        ...stop('tool_use'),
+      ]),
+    );
+    expect((output as ProposedToolCalls).calls.single.input.text, '{"a":"b"}');
   });
 
   test('blank text beside a call says nothing, wherever it stands', () async {

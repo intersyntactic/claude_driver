@@ -44,7 +44,8 @@ final class ReplySoFar {
 
   /// Adds [event]'s piece to its block, and says whether it belonged there: a
   /// piece of the wrong kind, or for a block that never started, does not. A
-  /// block of a kind not known takes any.
+  /// block of a kind not known takes any, and a piece of a kind not known is
+  /// skipped, except in a call, whose input could be missing without it.
   bool blockGrew(BlockGrew event) {
     switch ((_blocks[event.index], event.piece)) {
       case (_TextBlock(:final text), TextPiece(text: final more)):
@@ -56,6 +57,7 @@ final class ReplySoFar {
       case (_ToolUseBlock(:final input), InputPiece(:final json)):
         input.write(json);
       case (_OtherBlock(), _):
+      case (_TextBlock() || _ThinkingBlock(), UnknownPiece()):
         break;
       case _:
         return false;
@@ -153,7 +155,9 @@ final class ReplySoFar {
   /// object.
   static ToolInput? _inputOf(_ToolUseBlock block) {
     final json = '${block.input}';
-    if (json.trim().isEmpty) return ToolInput.parse('{}');
+    if (json.trim().isEmpty) {
+      return ToolInput.parse(jsonEncode(block.startInput ?? const {}));
+    }
     return ToolInput.parse(json) ??
         switch (decodeReply(json)) {
           final replaced? => ToolInput.parse(jsonEncode(replaced)),
@@ -197,6 +201,7 @@ sealed class _Block {
     ContentKind.toolUse => _ToolUseBlock(
       block.valueOrNull('id').looseString,
       block.valueOrNull('name').looseString,
+      block.valueOrNull('input').looseObject,
     ),
     null => const _OtherBlock(),
   };
@@ -232,9 +237,12 @@ final class _RedactedThinkingBlock extends _Block {
 }
 
 final class _ToolUseBlock extends _Block {
-  _ToolUseBlock(this.id, this.name);
+  _ToolUseBlock(this.id, this.name, this.startInput);
   final String? id;
   final String? name;
+
+  /// The input the block began with: empty when pieces are to follow.
+  final JsonObject? startInput;
   final input = StringBuffer();
 }
 

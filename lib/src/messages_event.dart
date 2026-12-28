@@ -93,7 +93,7 @@ sealed class MessagesEvent {
         final delta = json.valueOrNull('delta').looseObject;
         if (index == null || delta == null) return const UnreadableEvent();
         final kind = _DeltaKind.parse(delta.valueOrNull('type').looseString);
-        if (kind == null) return const OtherEvent();
+        if (kind == null) return BlockGrew(index, const UnknownPiece());
         return switch (_piece(kind, delta)) {
           final piece? => BlockGrew(index, piece),
           null => const UnreadableEvent(),
@@ -224,6 +224,11 @@ final class ThinkingPiece extends BlockPiece {
 final class SignaturePiece extends BlockPiece {
   const SignaturePiece(this.signature);
   final String signature;
+}
+
+/// A piece of a kind not known here, which the API may add.
+final class UnknownPiece extends BlockPiece {
+  const UnknownPiece();
 }
 
 /// Part of a call's input, as JSON text.
