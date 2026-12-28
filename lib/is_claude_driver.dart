@@ -4,6 +4,7 @@
 library;
 
 export 'src/account_files.dart' show loadAccounts, parseAccount;
+export 'src/claude_accounts.dart' show ClaudeAccounts, MakesHttpClient;
 export 'src/messages_api_account.dart'
     show
         ApiKey,
