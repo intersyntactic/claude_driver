@@ -158,8 +158,11 @@ covers those bytes and the time, and is in the headers only.
 
 Items of one side in a row make one message. A request that breaks the API's
 rules is `NothingRan`, before anything is sent: a call left unanswered, an answer
-to no call, a call whose name no tool could have, or a last item that is the
-agent's.
+to no call, or a last item that is the agent's.
+
+A call by a name no tool could have, such as `web.fetch`, goes back as
+`web_fetch`. The API refuses the name as it was, and the call stays in the history,
+so refusing it here would end the trajectory.
 
 ### Tools known by name
 
@@ -227,14 +230,18 @@ append-only would remove it.
   calls. Any other order can't be rebuilt from `ProposedToolCalls`, so it is
   `StoppedPartway`.
 - **A call's input** is its `input_json_delta` pieces joined, unchanged, or `{}`
-  when they are empty. Input that isn't a JSON object is `StoppedPartway`.
+  when they are empty. Input that isn't a JSON object is `StoppedPartway`,
+  and so is one is_model_vocabulary can't carry: an integer past 2^53, or a key
+  given twice.
 - **Did anything leave the machine?** Until a connection is open every failure is
   `NothingRan`. From the POST on it is `StoppedPartway`: an HTTP error, an `error`
   event, a lost connection, or a stream that ends before `message_stop`. The
   outcome names the status and the API's error type; the message goes to the
   journal alone. A redirect is an HTTP error, never followed, since it would carry
   the credential to another host.
-- **Unknown events and fields** are ignored, as the API asks.
+- **Unknown events and fields** are ignored, as the API asks. An event that can't
+  be read, or a known one without its contents, is `StoppedPartway`, since part of
+  the reply is missing.
 - **Time.** A call ends after 2 minutes with nothing sent, a `ping` included (the
   API sends some while Claude thinks), or 30 minutes in total.
 - **Usage.** `input_tokens`, `cache_read_input_tokens`,

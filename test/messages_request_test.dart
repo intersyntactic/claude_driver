@@ -276,6 +276,31 @@ void main() {
     );
   });
 
+  test('a call by a name no tool can have goes back under a legal one', () {
+    String sent(String name) =>
+        sentToolName(CalledToolName.fromSent(name)).value;
+    expect(sent('look'), 'look');
+    expect(sent('web.fetch'), 'web_fetch');
+    expect(sent(''), 'unnamed');
+    expect(sent('é' * 70), '_' * 64);
+    final (:body, betas: _) = messagesBody(
+      EndpointModelId.parse('m')!,
+      '',
+      ModelRequest(
+        tools: const [],
+        items: [
+          const UserSaid('Hi'),
+          AgentCalledTools(
+            text: '',
+            calls: [_call('t', name: 'web.fetch')],
+          ),
+          _answer('t'),
+        ],
+      ),
+    );
+    expect(body, contains('"name":"web_fetch"'));
+  });
+
   group('refuses', () {
     void refused(
       String what,
@@ -301,14 +326,6 @@ void main() {
       _answer('t'),
     ]);
     refused('an answer to no call', [const UserSaid('Hi'), _answer('t')]);
-    refused('a call by a name no tool can have', [
-      const UserSaid('Hi'),
-      AgentCalledTools(
-        text: '',
-        calls: [_call('t', name: 'web.fetch')],
-      ),
-      _answer('t'),
-    ]);
     refused("another provider's continuation", [
       const UserSaid('Hi'),
       AgentCalledTools(

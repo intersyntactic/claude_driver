@@ -59,8 +59,9 @@ enum _DeltaKind {
 sealed class MessagesEvent {
   const MessagesEvent();
 
-  /// The event [json] is. One of no known kind, or missing what it needs, is
-  /// [OtherEvent], as the API asks: it may add kinds.
+  /// The event [json] is. One of no known kind is [OtherEvent], since the API
+  /// may add kinds. One of a known kind that lacks what it needs is
+  /// [UnreadableEvent]: part of the reply is missing without it.
   static MessagesEvent parse(JsonObject? json) {
     if (json == null) return const UnreadableEvent();
     final index = json.valueOrNull('index').looseInteger;
@@ -86,14 +87,17 @@ sealed class MessagesEvent {
       case _EventKind.blockStart:
         final block = json.valueOrNull('content_block').looseObject;
         return index == null || block == null
-            ? const OtherEvent()
+            ? const UnreadableEvent()
             : BlockStarted(index, block);
       case _EventKind.blockDelta:
         final delta = json.valueOrNull('delta').looseObject;
-        final piece = delta == null ? null : _piece(delta);
-        return index == null || piece == null
-            ? const OtherEvent()
-            : BlockGrew(index, piece);
+        if (index == null || delta == null) return const UnreadableEvent();
+        final kind = _DeltaKind.parse(delta.valueOrNull('type').looseString);
+        if (kind == null) return const OtherEvent();
+        return switch (_piece(kind, delta)) {
+          final piece? => BlockGrew(index, piece),
+          null => const UnreadableEvent(),
+        };
       case _EventKind.messageStop:
         return const MessageStopped();
       case _EventKind.error:
@@ -104,9 +108,11 @@ sealed class MessagesEvent {
     }
   }
 
-  static BlockPiece? _piece(JsonObject delta) => switch (_DeltaKind.parse(
-    delta.valueOrNull('type').looseString,
-  )) {
+  /// What [delta], of [kind], adds, or null when it doesn't hold it.
+  static BlockPiece? _piece(
+    _DeltaKind kind,
+    JsonObject delta,
+  ) => switch (kind) {
     _DeltaKind.text => switch (delta.valueOrNull('text').looseString) {
       final text? => TextPiece(text),
       null => null,
@@ -125,7 +131,6 @@ sealed class MessagesEvent {
       final json? => InputPiece(json),
       null => null,
     },
-    null => null,
   };
 
   /// [holder]'s `input_transformations`, each as its type and reason, or null
@@ -195,7 +200,8 @@ final class OtherEvent extends MessagesEvent {
   const OtherEvent();
 }
 
-/// A payload that is not a JSON object.
+/// A payload that is not a JSON object, or an event of a known kind without
+/// what that kind holds.
 final class UnreadableEvent extends MessagesEvent {
   const UnreadableEvent();
 }

@@ -208,6 +208,42 @@ void main() {
       ],
       'not a JSON object',
     ),
+    'a call with an integer JSON readers disagree on': (
+      [
+        start(),
+        ...callBlock(0, ['{"id": 3856380378147192832}']),
+        ...stop('tool_use'),
+      ],
+      'past 2^53',
+    ),
+    'a delta with nothing in it': (
+      [
+        start(),
+        ...textBlock(0, ['a']),
+        grow(0, {'type': 'text_delta'}),
+        ...stop('end_turn'),
+      ],
+      'could not be read',
+    ),
+    'a block with no index': (
+      [
+        start(),
+        {
+          'type': 'content_block_start',
+          'content_block': {'type': 'text', 'text': ''},
+        },
+        ...stop('end_turn'),
+      ],
+      'could not be read',
+    ),
+    'a piece for a block that never began': (
+      [
+        start(),
+        grow(3, {'type': 'text_delta', 'text': 'a'}),
+        ...stop('end_turn'),
+      ],
+      'fits none of its blocks',
+    ),
     'a stop for calls it lacks': (
       [start(), ...stop('tool_use')],
       'calls it lacks',
@@ -237,6 +273,69 @@ void main() {
       expect((outcome as StoppedPartway).why, isNot(contains('MARKER')));
     });
   }
+
+  test('a payload that is not JSON ends the call', () async {
+    final (:outcome, got: _) = await ask((r) async {
+      r
+        ..write(
+          sse([
+            start(),
+            ...textBlock(0, ['a']),
+          ]),
+        )
+        ..write('data: {"type": "content_block_del\n\n')
+        ..write(sse(stop('end_turn')));
+    });
+    expect(outcome, stoppedPartway('could not be read'));
+  });
+
+  test('blank text beside a call says nothing, wherever it stands', () async {
+    final output = ran(
+      await reply([
+        start(),
+        ...textBlock(0, ['\n\n']),
+        ...thinkingBlock(1, 'sig'),
+        ...textBlock(2, ['Looking.']),
+        ...callBlock(3, ['{}']),
+        ...stop('tool_use'),
+      ]),
+    );
+    expect(output, isA<ProposedToolCalls>());
+    expect(output.text, 'Looking.');
+  });
+
+  test('a failure to show the text leaves the outcome as it is', () async {
+    for (final (reason, whole) in [('end_turn', true), ('refusal', false)]) {
+      final endpoint = await FakeEndpoint.start(
+        (r) async => r.write(
+          sse([
+            start(),
+            ...textBlock(0, ['Hel', 'lo']),
+            ...stop(reason),
+          ]),
+        ),
+      );
+      addTearDown(endpoint.close);
+      final outcome =
+          await ClaudeAccounts(
+            fakeAccounts,
+            makeClient: endpoint.client,
+            log: log.add,
+          ).ask(
+            keyed,
+            opus,
+            '',
+            hello,
+            onText: (_) => throw const SocketException('gone'),
+          );
+      if (whole) {
+        expect(ran(outcome).text, 'Hello');
+      } else {
+        expect(outcome, stoppedPartway('the model refused'));
+      }
+    }
+    expect(log, contains(contains('showing its text failed')));
+  });
 
   test('an HTTP error keeps its body for the log alone', () async {
     final (:outcome, got: _) = await ask((r) async {

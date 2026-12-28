@@ -41,7 +41,7 @@ enum AnthropicBeta {
     );
   }
   final system = [
-    if (!_isBlank(systemPrompt)) systemPrompt,
+    if (!isBlank(systemPrompt)) systemPrompt,
     if (request.namedTools.isNotEmpty) namedToolsNote(request.namedTools),
   ];
   final messages = _messagesOf(request.items);
@@ -143,7 +143,7 @@ List<Object> _messagesOf(List<ModelInputItem> items) {
     }
     switch (item) {
       // The API refuses a blank text block, and one says nothing.
-      case UserSaid(:final text) || AgentSaid(:final text) when _isBlank(text):
+      case UserSaid(:final text) || AgentSaid(:final text) when isBlank(text):
         break;
       case UserSaid(:final text):
         endAgent();
@@ -165,7 +165,7 @@ List<Object> _messagesOf(List<ModelInputItem> items) {
         }
         agent.addAll([
           ...?_thinkingOf(continuation, i),
-          if (!_isBlank(text)) _text(text),
+          if (!isBlank(text)) _text(text),
         ]);
         for (final call in calls) {
           if (!waiting.add(call.id)) {
@@ -196,7 +196,8 @@ List<Object> _messagesOf(List<ModelInputItem> items) {
   return messages;
 }
 
-bool _isBlank(String text) => text.trim().isEmpty;
+/// Whether [text] says nothing. The API refuses a text block of it.
+bool isBlank(String text) => text.trim().isEmpty;
 
 Map<String, Object?> _text(String text) => {'type': 'text', 'text': text};
 
@@ -225,17 +226,29 @@ bool _isThinking(JsonObject? block) => switch (ContentKind.of(block)) {
   ContentKind.text || ContentKind.toolUse || null => false,
 };
 
-/// The call ids the Messages API takes back.
+/// Whether the Messages API takes [id] back.
+bool isClaudesCallId(ToolCallId id) => _callId.hasMatch(id.value);
+
 final _callId = RegExp(r'^[a-zA-Z0-9_-]+$');
 
-Object _toolUse(ToolCall call, int item) {
-  final name = switch (call.name) {
-    WellFormedName(:final name) => name,
-    IllFormedName() => throw FormatException(
-      'item $item calls a tool by a name no tool can have',
+/// The name [called] goes back under. The API refuses one no tool could have,
+/// and the call is in the history for good, so each character it doesn't take
+/// becomes `_`. The call's answer is where the model reads what was wrong.
+ToolName sentToolName(CalledToolName called) => switch (called) {
+  WellFormedName(:final name) => name,
+  IllFormedName(:final asSent) => switch (asSent.replaceAll(
+    RegExp('[^a-zA-Z0-9_-]'),
+    '_',
+  )) {
+    '' => ToolName.of('unnamed'),
+    final legal => ToolName.of(
+      legal.length <= 64 ? legal : legal.substring(0, 64),
     ),
-  };
-  if (!_callId.hasMatch(call.id.value)) {
+  },
+};
+
+Object _toolUse(ToolCall call, int item) {
+  if (!isClaudesCallId(call.id)) {
     throw FormatException('item $item has a call id Claude does not take');
   }
   // Not ToolInput.object, which writes 1.0 as 1.
@@ -243,7 +256,7 @@ Object _toolUse(ToolCall call, int item) {
   return {
     'type': ContentKind.toolUse.wire,
     'id': call.id.value,
-    'name': name.value,
+    'name': sentToolName(call.name).value,
     'input': input,
   };
 }

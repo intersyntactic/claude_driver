@@ -52,7 +52,8 @@ final class ClaudeAccounts {
   ///
   /// [onText] gets the whole text so far each time it grows, and an empty
   /// text when some was given and the call then came to anything but [Ran],
-  /// since none of it stands.
+  /// since none of it stands. An [Exception] from it is logged, and the call
+  /// goes on without showing more.
   ///
   /// Until the request is sent every failure is [NothingRan]. From then on it
   /// is [StoppedPartway]: the conversation may have reached the endpoint, and
@@ -79,10 +80,20 @@ final class ClaudeAccounts {
     // Nothing is said of a call once it has its outcome.
     var ended = false;
     var shown = false;
+    var broken = false;
+    void tell(String text) {
+      try {
+        onText(text);
+      } on Exception catch (e) {
+        broken = true;
+        _log('$account $model: showing its text failed: ${e.runtimeType}');
+      }
+    }
+
     void show(String text) {
-      if (ended) return;
+      if (ended || broken) return;
       shown = true;
-      onText(text);
+      tell(text);
     }
 
     final call = _Call('$account $model', credential, served, built);
@@ -96,7 +107,7 @@ final class ClaudeAccounts {
       ended = true;
       client.close(force: true);
     }
-    if (shown && outcome is! Ran) onText('');
+    if (shown && outcome is! Ran) tell('');
     return outcome;
   }
 
@@ -198,7 +209,9 @@ final class ClaudeAccounts {
         case final BlockStarted event:
           reply.blockStarted(event);
         case final BlockGrew event:
-          reply.blockGrew(event);
+          if (!reply.blockGrew(event)) {
+            return call.failed('a piece of the reply fits none of its blocks');
+          }
           if (event.piece is TextPiece) show(reply.text);
         case MessageStopped():
           _logTransformations(call, reply.transformations);
@@ -207,7 +220,7 @@ final class ClaudeAccounts {
           _log('${call.name}: error: ${clipped('${error.message}')}');
           return call.failed(error.type ?? 'an error of no kind');
         case UnreadableEvent():
-          _log('${call.name}: an event that is not a JSON object');
+          return call.failed('part of the reply could not be read');
         case OtherEvent():
           break;
       }

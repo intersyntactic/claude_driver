@@ -7,6 +7,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'content_kinds.dart';
 import 'loose_fields.dart';
 import 'messages_event.dart';
+import 'messages_request.dart';
 
 /// One reply, put together from its stream's events.
 final class ReplySoFar {
@@ -41,9 +42,10 @@ final class ReplySoFar {
   void blockStarted(BlockStarted event) =>
       _blocks[event.index] = _Block.from(event.block);
 
-  /// Adds [event]'s piece to its block. A piece of the wrong kind for its
-  /// block, or for a block that never started, is dropped.
-  void blockGrew(BlockGrew event) {
+  /// Adds [event]'s piece to its block, and says whether it belonged there: a
+  /// piece of the wrong kind, or for a block that never started, does not. A
+  /// block of a kind not known takes any.
+  bool blockGrew(BlockGrew event) {
     switch ((_blocks[event.index], event.piece)) {
       case (_TextBlock(:final text), TextPiece(text: final more)):
         text.write(more);
@@ -53,9 +55,12 @@ final class ReplySoFar {
         block.signature.write(signature);
       case (_ToolUseBlock(:final input), InputPiece(:final json)):
         input.write(json);
-      case _:
+      case (_OtherBlock(), _):
         break;
+      case _:
+        return false;
     }
+    return true;
   }
 
   /// What the whole reply came to, for a model with [contextWindow].
@@ -97,6 +102,9 @@ final class ReplySoFar {
           thinking.add(block.asSent);
         case _RedactedThinkingBlock(:final asSent):
           thinking.add(asSent);
+        // It says nothing, and is not sent back.
+        case _TextBlock(:final text) when isBlank('$text'):
+          break;
         case _TextBlock(:final text):
           if (said != null || calls.isNotEmpty) {
             return _stopped('the reply speaks twice, or after a call');
@@ -104,10 +112,17 @@ final class ReplySoFar {
           said = '$text';
         case final _ToolUseBlock block:
           final id = ToolCallId.parse(block.id ?? '');
+          if (id == null || !isClaudesCallId(id)) {
+            return _stopped('a call has no usable id');
+          }
           final input = _inputOf(block);
-          if (id == null) return _stopped('a call has no usable id');
           if (input == null) {
-            return _stopped('a call has an input that is not a JSON object');
+            return _stopped(
+              _isJsonObject('${block.input}')
+                  ? 'a call has an input the logbook cannot carry: an integer '
+                        'past 2^53, or a key given twice'
+                  : 'a call has an input that is not a JSON object',
+            );
           }
           calls.add(
             ToolCall(
@@ -144,6 +159,15 @@ final class ReplySoFar {
           final replaced? => ToolInput.parse(jsonEncode(replaced)),
           null => null,
         };
+  }
+
+  static bool _isJsonObject(String text) {
+    try {
+      final Object? decoded = jsonDecode(text);
+      return decoded is Map;
+    } on FormatException {
+      return false;
+    }
   }
 
   ModelUsage? _usage(int contextWindow) =>
