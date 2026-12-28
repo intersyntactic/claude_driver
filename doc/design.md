@@ -102,8 +102,9 @@ none of them on either endpoint and both stay alike:
 2. The driver reads the system prompt and the `ModelRequest` from the logbook,
    each piece on the call's own trajectory and checked against its sha256.
 3. It builds the body, signs it for the account and sends one streamed POST.
-4. While Claude answers, text goes to the logbook in pieces when the allow has a
-   `stream`.
+4. While Claude answers, and only when the allow says the call streams, the driver
+   passes the whole reply so far through the logbook service, which hands it on and
+   doesn't store it. An empty text takes back what was shown.
 5. The outcome entry carries the whole `ModelOutput`.
 
 Steps 1, 2, 4 and 5 are the same in chat_gpt_driver and claude_code_driver, whose
@@ -217,7 +218,7 @@ append-only would remove it.
 | `end_turn`, `stop_sequence` | `Ran`, `FinishedModelOutput` |
 | `tool_use` | `Ran`, `ProposedToolCalls` |
 | `max_tokens`, `model_context_window_exceeded` | `Ran`, `CutOffModelOutput`; calls in it are dropped, since they may be partial |
-| `refusal` | `StoppedPartway`, naming the category; streamed text is retracted |
+| `refusal` | `StoppedPartway`, naming the category; an empty live text takes back what was shown |
 | `pause_turn`, or one not known | `StoppedPartway`, naming it |
 
 - **Order.** A tool-calling reply is thinking, then at most one text block, then
